@@ -13,6 +13,8 @@ function createArgonHandler(dependencies = {}) {
   const randomUUID = dependencies.randomUUID || require('node:crypto').randomUUID;
   const readArgonThinking = dependencies.readArgonThinking || require('../ArgonThinking').readArgonThinking;
   const process = dependencies.process || globalThis.process;
+  const setTimeout = dependencies.setTimeout || globalThis.setTimeout;
+  const clearTimeout = dependencies.clearTimeout || globalThis.clearTimeout;
   const setInterval = dependencies.setInterval || globalThis.setInterval;
   const clearInterval = dependencies.clearInterval || globalThis.clearInterval;
 
@@ -66,9 +68,10 @@ function createArgonHandler(dependencies = {}) {
   async function handleArgonRequest(req, res, body) {
     const command = config.argon_command || (process.platform === 'win32' ? 'agy.exe' : 'agy');
     const model = config.argon_model || DEFAULT_MODEL;
-    const configuredTimeout = Number(config.argon_timeout_ms || 300000);
+    const defaultTimeout = model === 'gemini-4-carbon-high' ? 600000 : 300000;
+    const configuredTimeout = Number(config.argon_timeout_ms || defaultTimeout);
     const timeoutMs = Number.isFinite(configuredTimeout)
-      ? Math.min(2147483647, Math.max(1000, Math.floor(configuredTimeout))) : 300000;
+      ? Math.min(2147483647, Math.max(1000, Math.floor(configuredTimeout))) : defaultTimeout;
     const messageId = `msg_argon_${randomUUID().replace(/-/g, '')}`;
     const agentName = 'proxy-party-argon';
     let child;
@@ -183,7 +186,9 @@ function createArgonHandler(dependencies = {}) {
             if (init.agent !== agentName) {
               throw new Error(`Antigravity did not select the "${agentName}" chat agent. Startup metadata: ${startupDetails}. Run \`agy update\` and restart the proxy; older CLI releases can fail to discover workspace agents.`);
             }
-            const normalizeModel = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+            const normalizeModel = value => String(value || '').toLowerCase()
+              .replace(/[^a-z0-9]/g, '')
+              .replace(/^(gemini4(?:neon|hydrogen))extra(?:high)?$/, '$1xhigh');
             if (normalizeModel(init.model) !== normalizeModel(model)) {
               throw new Error(`Antigravity selected a model other than "${model}". Startup metadata: ${startupDetails}. Check \`agy models\` and argon_model.`);
             }
