@@ -192,13 +192,12 @@ test('Argon explicitly remains a single system account and cannot silently imper
   assert.equal((await h.api('connections', { provider: 'argon' })).status, 409);
 });
 
-test('Carbon selection persists and reaches the next request on original and re-added Antigravity connections', async t => {
+test('Current Gemini selections persist and reach the next request on original and re-added Antigravity connections', async t => {
   const h = await serverFixture(t);
   const selection = async id => (await (await h.api('status')).json()).providers.find(p => p.id === id).modelSelection;
   const original = await selection('argon');
-  assert.equal(original.selected, 'gemini-4-argon-high');
-  for (const effort of ['high', 'medium', 'low']) {
-    const model = `gemini-4-carbon-${effort}`;
+  assert.equal(original.selected, 'gemini-4-hydrogen-medium');
+  for (const { id: model } of original.options) {
     assert.ok(original.options.some(option => option.id === model));
     assert.equal((await h.api('providers/argon/model', { model })).status, 200);
     assert.equal((await h.chat('/v1/argon')).status, 200);
@@ -209,7 +208,7 @@ test('Carbon selection persists and reaches the next request on original and re-
   const added = await h.add('argon', 'My Gemini account');
   const route = new URL(added.proxyUrl).pathname;
   await h.chat(route);
-  const model = 'gemini-4-carbon-high';
+  const model = 'gemini-4-neon-xhigh';
   assert.equal((await h.api(`providers/${added.id}/model`, { model })).status, 200);
   assert.equal((await h.api(`providers/${added.id}/model`, { model: 'unknown' })).status, 400);
   assert.equal((await selection(added.id)).selected, model);
@@ -237,10 +236,15 @@ test('CLI model catalogs and saved effort belong to the account making the query
   await h.chat(new URL(a.proxyUrl).pathname);
   assert.equal(h.requests.at(-1).options.config.codex_effort, 'max');
   assert.deepEqual(createConnectionRegistry({ filename: h.filename }).get(a.id).settings, { model: 'live-model', effort: 'max' });
-  assert.equal((await h.api('providers/codex/model', { model: 'gpt-6.1-sol', effort: 'xhigh' })).status, 200);
-  const disk = require('./Config').loadConfig(path.join(h.root, 'config.txt'), {});
-  assert.equal(disk.codex_model, 'gpt-6.1-sol');
-  assert.equal(disk.codex_effort, 'xhigh');
+  for (const model of ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra']) {
+    assert.equal((await h.api('providers/codex/model', { model, effort: 'ultra' })).status, 200);
+    const disk = require('./Config').loadConfig(path.join(h.root, 'config.txt'), {});
+    assert.equal(disk.codex_model, model);
+    assert.equal(disk.codex_effort, 'ultra');
+    await h.chat('/v1/codex');
+    assert.equal(h.requests.at(-1).options.config.codex_model, model);
+    assert.equal(h.requests.at(-1).options.config.codex_effort, 'ultra');
+  }
   assert.equal((await h.api('providers/muse/model', { model: 'muse-wonder-full' })).status, 400);
   await h.api('providers/muse/catalog', {});
   assert.equal((await h.api('providers/muse/model', { model: 'muse-wonder-full' })).status, 200);
@@ -253,9 +257,9 @@ test('CLI model catalogs and saved effort belong to the account making the query
   assert.equal((await h.api('providers/muse/catalog', {})).status, 502);
   assert.equal((await h.api('providers/muse/model', { model: 'muse-wonder-full' })).status, 400);
   assert.equal(require('./Config').parseConfig('muse_model=  # use the CLI default').muse_model, '');
-  assert.equal((await h.api('providers/argon/model', { model: 'gemini-3.8-flash-medium' })).status, 200);
+  assert.equal((await h.api('providers/argon/model', { model: 'gemini-4-hydrogen-medium' })).status, 200);
   await h.chat('/v1/argon');
-  assert.equal(h.requests.at(-1).options.config.argon_model, 'gemini-3.8-flash-medium');
+  assert.equal(h.requests.at(-1).options.config.argon_model, 'gemini-4-hydrogen-medium');
 });
 
 test('Fable 5.2 explains incompatible settings on Claude routes only', async t => {

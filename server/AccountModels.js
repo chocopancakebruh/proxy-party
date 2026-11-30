@@ -7,7 +7,9 @@ const muse = [
   { id: 'muse-spark-1.3', label: 'Muse Spark 1.3' }, { id: 'muse-ember-1.0', label: 'Muse Ember 1.0' },
   { id: 'muse-wonder-1.0', label: 'Muse Wonder 1.0' }
 ];
+// Codex app-server model/list remains authoritative for each account.
 const codex = [
+  ['gpt-6.2-sol', 'GPT-6.2 Sol'], ['gpt-6.2-astra', 'GPT-6.2 Astra'],
   ['gpt-6.1-sol', 'GPT-6.1 Sol'], ['gpt-6-astra', 'GPT-6 Astra'], ['gpt-6.1-terra', 'GPT-6.1 Terra'],
   ['gpt-6-luna', 'GPT-6 Luna'], ['gpt-5.6-sol', 'GPT-5.6 Sol']
 ].map(([id, label]) => ({ id, label, efforts: ['low', 'medium', 'high', 'xhigh', 'max', ...(id.endsWith('luna') ? [] : ['ultra'])] }));

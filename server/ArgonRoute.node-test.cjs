@@ -50,7 +50,7 @@ class Response extends EventEmitter {
   }
 }
 
-function harness(t, { readThinking = async () => thinking, resultId = conversationId, model = 'gemini-4-argon-high', events: suppliedEvents, rawOutput, onInput, onHeartbeat } = {}) {
+function harness(t, { readThinking = async () => thinking, resultId = conversationId, model = 'gemini-4-argon-high', events: suppliedEvents, rawOutput, onInput, onHeartbeat, configOverrides = {}, timers = {} } = {}) {
   const testRoot = fs.mkdtempSync(path.join(__dirname, '.argon-route-test-'));
   t.after(() => fs.rmSync(testRoot, { recursive: true, force: true }));
   const req = new EventEmitter();
@@ -65,14 +65,14 @@ function harness(t, { readThinking = async () => thinking, resultId = conversati
     fs, path, randomUUID,
     process: { platform: 'win32', env: { SystemRoot: 'C:\\Windows' } },
     os: { ...os, tmpdir: () => testRoot },
-    setTimeout, clearTimeout, clearInterval,
+    setTimeout, clearTimeout, clearInterval, ...timers,
     setInterval(callback, milliseconds) {
       if (!onHeartbeat) return setInterval(callback, milliseconds);
       assert.equal(milliseconds, 15000);
       queueMicrotask(() => { onHeartbeat({ req, res }); callback(); });
       return { unref() {} };
     },
-    config: { argon_model: model, argon_timeout_ms: 1000 },
+    config: { argon_model: model, argon_timeout_ms: 1000, ...configOverrides },
     Logger: { debug() {}, error(...args) { errors.push(args); } },
     async readArgonThinking(...args) {
       reads.push(args);
@@ -175,6 +175,80 @@ const initEvent = { event: 'init', conversation_id: conversationId, init: {
   agent: 'proxy-party-argon', model: 'gemini-4-argon-high', tools: []
 } };
 
+function requestClock() {
+  let now = 0;
+  const pending = new Map();
+  return {
+    timers: {
+      setTimeout(callback, delay) {
+        const timer = { unref() {} };
+        pending.set(timer, { callback, due: now + delay });
+        return timer;
+      },
+      clearTimeout(timer) { pending.delete(timer); }
+    },
+    advance(milliseconds) {
+      now += milliseconds;
+      for (const [timer, task] of pending) {
+        if (task.due > now) continue;
+        pending.delete(timer);
+        task.callback();
+      }
+    },
+    get pendingCount() { return pending.size; }
+  };
+}
+
+test('Carbon High can complete after the former five-minute deadline', async t => {
+  const clock = requestClock();
+  const model = 'gemini-4-carbon-high';
+  const current = harness(t, { model, timers: clock.timers,
+    configOverrides: { argon_timeout_ms: undefined },
+    events: [{ ...initEvent, init: { ...initEvent.init, model } }]
+  });
+  const running = current.run(true);
+  await new Promise(resolve => queueMicrotask(resolve));
+  clock.advance(360000);
+  assert.equal(current.res.writableEnded, false);
+  const { args, child } = current.spawned[0];
+  assert.equal(args[args.indexOf('--print-timeout') + 1], '600s');
+  child.stdout.write(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: answer } }) + '\n');
+  await running;
+  assert.equal(current.res.events().at(-1).type, 'message_stop');
+  assert.equal(clock.pendingCount, 0);
+  current.assertClean();
+});
+
+for (const [model, configured, expected] of [
+  ['gemini-4-carbon-high', undefined, 600000],
+  ['gemini-4-carbon-high', 'invalid', 600000],
+  ['gemini-4-carbon-medium', undefined, 300000],
+  ['gemini-4-carbon-low', undefined, 300000],
+  ['gemini-4-hydrogen-high', undefined, 300000],
+  ['gemini-4-carbon-high', '450000', 450000]
+]) {
+  test(`${model} with timeout ${configured ?? 'default'} stops a silent CLI at ${expected}ms`, async t => {
+    const clock = requestClock();
+    const current = harness(t, { model, timers: clock.timers,
+      configOverrides: { argon_timeout_ms: configured },
+      events: [{ ...initEvent, init: { ...initEvent.init, model } }]
+    });
+    const running = current.run(true);
+    await new Promise(resolve => queueMicrotask(resolve));
+    const { args } = current.spawned[0];
+    assert.equal(args[args.indexOf('--print-timeout') + 1], `${expected / 1000}s`);
+    clock.advance(expected - 1);
+    assert.equal(current.res.writableEnded, false);
+    clock.advance(1);
+    await running;
+    assert.equal(current.res.events().at(-1).type, 'error');
+    assert.match(current.res.events().at(-1).error.message, new RegExp(`timed out after ${expected}ms`));
+    assert.equal(current.res.endCalls, 1);
+    assert.equal(clock.pendingCount, 0);
+    current.assertStopped();
+  });
+}
+
 for (const code of [0xC0000005, -1073741819]) {
   test(`stdin EOF retains the Windows crash status (${code}) and late stderr`, async t => {
     const current = harness(t, { events: [], onInput: ({ child }) => {
@@ -250,18 +324,37 @@ test('unexpected startup model is rejected before response streaming begins', as
   current.assertStopped();
 });
 
-test('Carbon requests pass the exact CLI slug and stream the model confirmed by Antigravity', async t => {
-  const model = 'gemini-4-carbon-high';
-  const current = harness(t, { model, events: [
-    { ...initEvent, init: { ...initEvent.init, model: 'Gemini 4 Carbon (High)' } },
-    { event: 'result', result: { status: 'SUCCESS', response: answer } }
+for (const [model, label] of [
+  ['gemini-4-carbon-high', 'Gemini 4 Carbon (High)'],
+  ['gemini-4-neon-medium', 'Gemini 4 Neon (Medium)'],
+  ['gemini-4-hydrogen-high', 'Gemini 4 Hydrogen (High)'],
+  ['gemini-4-neon-xhigh', 'Gemini 4 Neon (Extra)'],
+  ['gemini-4-neon-xhigh', 'Gemini 4 Neon (Extra High)'],
+  ['gemini-4-hydrogen-xhigh', 'Gemini 4 Hydrogen (Extra High)']
+]) {
+  test(`Antigravity passes ${model} and accepts the confirmed label ${label}`, async t => {
+    const current = harness(t, { model, events: [
+      { ...initEvent, init: { ...initEvent.init, model: label } },
+      { event: 'result', result: { status: 'SUCCESS', response: answer } }
+    ] });
+    await current.run(true);
+    const { args } = current.spawned[0];
+    assert.equal(args[args.indexOf('--model') + 1], model);
+    assert.equal(current.res.events()[0].message.model, model);
+    assert.equal(current.res.events().at(-1).type, 'message_stop');
+    current.assertClean();
+  });
+
+}
+
+test('Extra High refuses a downgrade to High before streaming', async t => {
+  const current = harness(t, { model: 'gemini-4-neon-xhigh', events: [
+    { ...initEvent, init: { ...initEvent.init, model: 'Gemini 4 Neon (High)' } }
   ] });
   await current.run(true);
-  const { args } = current.spawned[0];
-  assert.equal(args[args.indexOf('--model') + 1], model);
-  assert.equal(current.res.events()[0].message.model, model);
-  assert.equal(current.res.events().at(-1).type, 'message_stop');
-  current.assertClean();
+  assert.equal(current.res.status, 502);
+  assert.match(JSON.parse(current.res.chunks.join('')).error.message, /selected a model other than/);
+  current.assertStopped();
 });
 
 test('unsuccessful CLI result becomes an SSE error after initialization', async t => {
