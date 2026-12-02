@@ -11,7 +11,7 @@ function setup(options = {}) {
   const calls = [];
   const children = [];
   const fs = { statSync(filename) { return { isFile: () => files.has(path.win32.normalize(filename)) }; },
-    readFileSync() { throw new Error('Credential contents must never be read'); } };
+    readFileSync() { throw new Error('Synthetic credentials are unreadable'); } };
   const env = { Path: 'C:\\bin', SystemRoot: 'C:\\Windows', ...options.env };
   const spawn = (command, args, settings) => {
     calls.push({ command, args, settings });
@@ -77,7 +77,7 @@ test('both current and legacy Kimi credential locations are reported as saved, n
     harness.files.add(credential);
     const status = await harness.status('kimi');
     assert.equal(status.state, 'saved');
-    assert.match(status.message, /contents.*expiry.*upstream acceptance have not been checked/);
+    assert.match(status.message, /session validity and model access have not been checked/);
     harness.files.delete(credential);
   }
   assert.equal((await harness.status('kimi')).state, 'unknown');

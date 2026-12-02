@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const Logger = require('./Logger');
+const { createProfileIdentity, UNKNOWN } = require('./AccountIdentity');
 
 const OAUTH_CONFIG = {
   client_id: '9d1c250a-e61b-44d9-88ed-5944d1962f5e',
@@ -38,6 +39,7 @@ class OAuthManager {
     this.timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
       ? options.timeoutMs : 15000;
     this.generation = 0;
+    this.profileIdentity = createProfileIdentity({ fetch: options.identityFetch });
   }
 
   get signedOutPath() {
@@ -284,6 +286,15 @@ class OAuthManager {
 
   allowsClaudeCodeFallback() {
     return this._signOutState() === 'missing';
+  }
+
+  async getIdentity(options = {}) {
+    if (this._signOutState() !== 'missing') return UNKNOWN;
+    const token = this._readTokenFile().tokens?.access_token;
+    const generation = this.generation;
+    const identity = await this.profileIdentity('claude', token, options);
+    return this._signOutState() === 'missing' && this.generation === generation &&
+      this._readTokenFile().tokens?.access_token === token ? identity : UNKNOWN;
   }
 
   getStatus() {

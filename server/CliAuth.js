@@ -4,6 +4,7 @@ const operatingSystem = require('node:os');
 const paths = require('node:path');
 const { requestError } = require('./HttpRequest');
 const { createMimoAuth, credentialPath } = require('./MimoAuth');
+const { createCliIdentity, UNKNOWN } = require('./AccountIdentity');
 
 const PROVIDERS = Object.freeze([
   { id: 'kimi', label: 'Kimi', command: 'kimi', args: ['login'], guidance: 'Run kimi login in your usual terminal.' },
@@ -34,6 +35,8 @@ function createCliAuth(dependencies = {}) {
   let closed = false;
   const mimoAuth = createMimoAuth({ fs, environment, home, path,
     request: dependencies.mimoRequest, now: dependencies.now });
+  const accountIdentity = createCliIdentity({ fs, environment, home, path, credentialFiles,
+    fetch: dependencies.identityFetch, now: dependencies.now });
 
   function environment(name) {
     const key = platform === 'win32'
@@ -111,10 +114,10 @@ function createCliAuth(dependencies = {}) {
       result.message = 'Credential environment is present and may override browser sign-in. Its value and upstream acceptance have not been checked; restart the proxy after changing the environment.';
     } else if (credentialFiles(provider.id).some(isFile)) {
       result.state = 'saved';
-      result.message = 'A local credential file is present. Its contents, selected account, expiry, and upstream acceptance have not been checked.';
+      result.message = 'A local credential file is present. Saved account metadata may be shown below; session validity and model access have not been checked.';
     } else {
       result.message = provider.id === 'argon'
-        ? `CLI found; automatic account inspection is not supported. ${provider.guidance}`
+        ? `CLI found; current authentication cannot be verified here. ${provider.guidance}`
         : `No standard credential file detected. The CLI may use a keychain or other configuration. ${provider.guidance}`;
     }
     if (platform !== 'win32' && executable) result.message += ' Login buttons require Windows; use your terminal.';
@@ -185,6 +188,9 @@ function createCliAuth(dependencies = {}) {
       return Promise.all(providerDefinitions.filter(provider => !options.providerId || provider.id === options.providerId).map(async provider => {
         const { result, executable, loginExecutable } = inspect(provider);
         if (provider.id === 'mimo' && executable) Object.assign(result, await mimoAuth.getStatus(options));
+        result.identity = executable && !result.loginRunning ? await accountIdentity(provider.id, options) : UNKNOWN;
+        // A login may have started while a profile request was in flight.
+        if (running.has(provider.id)) { result.identity = UNKNOWN; result.loginRunning = true; }
         if (provider.id === 'mimo' && !loginExecutable) result.message += ' Official MiMo CLI not found for sign-in. Install MiMo Code or set mimo_auth_command to its executable.';
         if (loginFailures.has(provider.id)) result.message += ' The last sign-in attempt exited unsuccessfully. Run the official CLI in a terminal to see the error.';
         return result;

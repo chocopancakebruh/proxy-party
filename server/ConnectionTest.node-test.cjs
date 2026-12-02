@@ -11,6 +11,9 @@ test('test connection uses each card URL, returns the response model and waits f
     assert.equal(url.href, proxyUrl + '/messages');
     assert.equal(options.headers['X-Proxy-Key'], 'fixture');
     assert.equal(options.redirect, 'error');
+    assert.equal(options.mode, 'cors', 'preserve Origin under the dashboard no-referrer policy');
+    assert.equal(options.referrerPolicy, 'no-referrer');
+    assert.equal(options.credentials, 'same-origin');
     const body = JSON.parse(options.body);
     assert.equal(body.stream, false);
     assert.equal(body.model, 'claude-fable-5-2');
@@ -22,7 +25,10 @@ test('test connection uses each card URL, returns the response model and waits f
     await assert.rejects(probeConnection({ ...settings, fetchImpl: async () => Response.json(response) }));
   }
   await assert.rejects(probeConnection({ ...settings, fetchImpl: async () => Response.json({ error: { message: 'Sign in' } }, { status: 401 }) }), /401.*Sign in/);
-  await assert.rejects(probeConnection({ ...settings, proxyUrl: 'https://other.invalid/v1', fetchImpl: () => assert.fail() }), /Invalid connection URL/);
+  for (const proxyUrl of ['https://other.invalid/v1', 'http://localhost:42070/v1', origin + '/auth/logout',
+    origin + '/v1?redirect=elsewhere', origin + '/v1#fragment', 'http://user:password@localhost:42069/v1']) {
+    await assert.rejects(probeConnection({ ...settings, proxyUrl, fetchImpl: () => assert.fail() }), /Invalid connection URL/);
+  }
 });
 
 test('Codex catalog pages use reported model IDs and supported effort pairs', async () => {

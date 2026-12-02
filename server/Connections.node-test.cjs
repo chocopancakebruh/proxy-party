@@ -25,7 +25,7 @@ async function serverFixture(t, extraConfig = {}, overrides = {}) {
   Object.assign(result.config, extraConfig);
   const accounts = Object.fromEntries(['claude1', 'claude2'].map(id => [id, {
     id, label: id, authBase: id === 'claude1' ? '/auth' : '/auth/claude2',
-    manager: new OAuthManager({ accountId: id, tokenPath: path.join(result.root, `${id}.json`) })
+    manager: new OAuthManager({ accountId: id, tokenPath: path.join(result.root, `${id}.json`), identityFetch: async () => new Response('', { status: 401 }) })
   }]));
   const requests = [], logins = [];
   const cliAuthFactory = options => ({
@@ -54,7 +54,7 @@ async function serverFixture(t, extraConfig = {}, overrides = {}) {
   const configFile = path.join(result.root, 'config.txt');
   fs.writeFileSync(configFile, 'mimo_model=xiaomi/mimo-v2.6-pro\n');
   const server = createServer({ registry: result.registry, config: result.config, configFile, accounts, logger: quiet,
-    ClaudeRequest: FakeClaude, cliAuthFactory, providerFactory, ...overrides });
+    ClaudeRequest: FakeClaude, cliAuthFactory, providerFactory, identityFetch: async () => new Response('', { status: 401 }), ...overrides });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
   const base = `http://127.0.0.1:${server.address().port}`;

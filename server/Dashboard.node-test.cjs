@@ -15,7 +15,8 @@ const quiet = { info() {}, error() {}, debug() {}, warn() {} };
 async function setup(context, config = {}, options = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'proxy-dashboard-test-'));
   const accounts = Object.fromEntries(['claude1', 'claude2'].map((id, index) => {
-    const manager = new OAuthManager({ homeDir: home, tokenPath: path.join(home, `${id}.json`), accountId: id });
+    const manager = new OAuthManager({ homeDir: home, tokenPath: path.join(home, `${id}.json`), accountId: id,
+      identityFetch: async () => Response.json({ account: { email: `${id}@example.com` } }) });
     manager.exchangeCodeForTokens = async () => ({ access_token: `${id}-synthetic-access`, refresh_token: `${id}-synthetic-refresh`, expires_in: 3600 });
     return [id, { id, label: `Claude ${index + 1}`, authBase: index ? '/auth/claude2' : '/auth', manager }];
   }));
@@ -83,10 +84,27 @@ test('dashboard lists independent Claude and CLI status without exposing tokens 
   assert.equal(data.providers.length, 8);
   assert.equal(data.providers[0].state, 'authenticated');
   assert.equal(data.providers[1].state, 'missing');
+  assert.deepEqual(data.providers[0].identity, { email: 'claude1@example.com', source: 'profile' });
+  assert.deepEqual(data.providers[1].identity, { email: null, source: 'unavailable' });
   assert.match(data.providers[0].proxyUrl, /\/v1$/);
   assert.match(data.providers[1].proxyUrl, /\/v1\/claude2$/);
   assert.match(data.providers[7].proxyUrl, /\/v1\/muse$/);
   assert.doesNotMatch(JSON.stringify(data), /synthetic-private|tokenPath|\.json/);
+});
+
+test('dashboard account emails remain separate and disappear on sign-out', async context => {
+  const { accounts, api } = await setup(context);
+  for (const [id, account] of Object.entries(accounts)) account.manager.saveTokens({
+    access_token: `${id}-private`, refresh_token: 'private-refresh', expires_at: Date.now() + 3600000
+  });
+  const before = await (await api('status')).json();
+  assert.equal(before.providers.find(p => p.id === 'claude1').identity.email, 'claude1@example.com');
+  assert.equal(before.providers.find(p => p.id === 'claude2').identity.email, 'claude2@example.com');
+  assert.equal((await api('providers/claude1/logout', { method: 'POST' })).status, 200);
+  const after = await (await api('status')).json();
+  assert.equal(after.providers.find(p => p.id === 'claude1').identity.email, null);
+  assert.equal(after.providers.find(p => p.id === 'claude2').identity.email, 'claude2@example.com');
+  assert.doesNotMatch(JSON.stringify(after), /private|refresh_token|access_token/);
 });
 
 test('dashboard API requires custom header and configured proxy key while shell remains public', async context => {

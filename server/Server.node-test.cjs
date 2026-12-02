@@ -203,6 +203,25 @@ test('allowed preflights advertise the actual proxy and Anthropic headers withou
   assert.equal(calls.length, 0);
 });
 
+test('all dashboard connection test routes accept the page origin while rejecting opaque origins', async () => {
+  const { app, calls } = harness();
+  const origin = 'http://localhost:42069';
+  const routes = ['/v1', ...['claude2', 'kimi', 'codex', 'grok', 'argon', 'mimo', 'muse'].map(id => '/v1/' + id)];
+  for (const route of routes) {
+    const blocked = await invoke(app, route + '/messages', { method: 'POST',
+      headers: { host: 'localhost:42069', origin: 'null', 'sec-fetch-site': 'same-origin' }, body: message });
+    assert.equal(blocked.res.statusCode, 403, route);
+    assert.match(blocked.res.json().error.message, /Origin is not allowed/);
+  }
+  assert.equal(calls.length, 0);
+  for (const route of routes) {
+    const accepted = await invoke(app, route + '/messages', { method: 'POST',
+      headers: { host: 'localhost:42069', origin, 'sec-fetch-site': 'same-origin' }, body: message });
+    assert.equal(accepted.res.statusCode, 200, route);
+  }
+  assert.equal(calls.length, routes.length);
+});
+
 test('each OAuth flow is account-bound, single-use and saves only its own credentials', async () => {
   const { app, accounts, cleared } = harness({ proxy_api_key: 'synthetic-secret' });
   const headers = { 'x-proxy-key': 'synthetic-secret' };

@@ -89,7 +89,8 @@ function createDashboard({ config, authenticate, sendJson, startLogin, logout, r
       const force = new URL(req.url, baseUrl).searchParams.get('verify') === '1';
       const providers = await Promise.all(registry.list().map(async connection => {
         const account = getAccount(connection);
-        const status = account ? { ...account.manager.getStatus(), authGeneration: getAuthGeneration(account), loginRunning: false }
+        const identity = account?.manager.getIdentity ? await account.manager.getIdentity({ force }) : undefined;
+        const status = account ? { ...account.manager.getStatus(), identity, authGeneration: getAuthGeneration(account), loginRunning: false }
           : (await profiles.auth(connection).getStatuses({ force, providerId: connection.provider })).find(item => item.id === connection.provider);
         const picker = modelPickers[connection.provider];
         const modelSelection = accountModels?.supports(connection.provider) ? accountModels.selection(connection)

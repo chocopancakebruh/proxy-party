@@ -114,7 +114,7 @@ function createApp(options = {}) {
         accountId: connection.id, label: connection.label,
         ...(connection.legacy ? { tokenFilename: connection.id === 'claude1' ? 'tokens.json' : 'tokens-claude2.json' }
           : { tokenPath: path.join(registry.profileDir(connection.id), 'oauth', 'tokens.json') }),
-        timeoutMs: timeoutMilliseconds(config.oauth_timeout_ms, 30000)
+        timeoutMs: timeoutMilliseconds(config.oauth_timeout_ms, 30000), identityFetch: options.identityFetch
       })
     };
   }
