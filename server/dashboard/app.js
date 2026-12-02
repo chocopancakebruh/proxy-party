@@ -116,6 +116,10 @@
     title.id = `provider-${definition.id}`;
     card.setAttribute('aria-labelledby', title.id);
     const detail = node('p', 'provider-detail', definition.detail);
+    const identity = node('div', 'provider-identity');
+    const identityLabel = node('span', 'identity-label', 'ACCOUNT');
+    const identityEmail = node('span', 'identity-email', 'Checking account…');
+    identity.append(identityLabel, identityEmail);
     const message = node('p', 'provider-message', 'Waiting for your local proxy…');
     const expiry = node('p', 'provider-expiry');
     let modelSettings, modelSelect, modelFeedback, effortSelect, catalogButton, testModel;
@@ -201,11 +205,11 @@
     actions.append(login, test, refresh, reset, logout, remove);
     const hint = node('p', 'card-hint', definition.independentAccounts === false ? 'Antigravity shares this computer’s CLI sign-in.' : definition.legacy && definition.kind === 'cli'
       ? 'Uses your existing CLI account. Add another for a separate sign-in.' : 'Sign-in and settings belong to this connection.');
-    card.append(top, category, title, detail, message, expiry);
+    card.append(top, category, title, detail, identity, message, expiry);
     if (modelSettings) card.append(modelSettings);
     card.append(endpointLabel, endpointRow, actions, testFeedback, hint);
     elements['provider-grid'].append(card);
-    cards.set(definition.id, { definition, card, badge, message, expiry, endpoint, copy, login, refresh, reset, logout, remove, modelSelect, modelFeedback, effortSelect, catalogButton, test, testModel, testFeedback });
+    cards.set(definition.id, { definition, card, badge, identity, identityLabel, identityEmail, message, expiry, endpoint, copy, login, refresh, reset, logout, remove, modelSelect, modelFeedback, effortSelect, catalogButton, test, testModel, testFeedback });
     providers.set(definition.id, { ...definition, state: 'unknown' });
     updateCard(definition.id);
     if (catalogButton && definition.modelSelection.catalogSource === 'built-in') {
@@ -230,6 +234,17 @@
     const state = Object.hasOwn(states, provider.state) ? provider.state : 'unknown';
     card.badge.dataset.state = statusStale ? 'unknown' : state;
     card.badge.textContent = statusStale ? 'Status unavailable' : provider.loginRunning ? 'Sign-in running' : states[state];
+    const changingAccount = provider.loginRunning || loginFlow?.id === id ||
+      (activeAction?.id === id && ['login', 'reset', 'logout'].includes(activeAction.action));
+    const identity = !statusStale && !changingAccount && !['missing', 'unavailable'].includes(state) ? provider.identity : null;
+    const identityLabels = { profile: 'ACCOUNT', saved_sign_in: 'SAVED SIGN-IN', last_sign_in: 'LAST SIGN-IN', api_key: 'AUTHENTICATION' };
+    card.identityLabel.textContent = identityLabels[identity?.source] || 'ACCOUNT';
+    card.identityEmail.textContent = statusStale ? 'Status unavailable' : changingAccount ? 'Checking sign-in…'
+      : state === 'missing' ? 'Not signed in' : identity?.source === 'api_key' ? 'API key'
+        : typeof identity?.email === 'string' && identity.email ? identity.email : 'Email unavailable';
+    card.identity.title = identity?.source === 'last_sign_in'
+      ? 'Last successful sign-in recorded by Antigravity. The current session has not been verified.'
+      : identity?.source === 'saved_sign_in' ? 'Account recorded in this connection’s saved sign-in. The current session has not been verified.' : '';
     card.message.textContent = typeof provider.message === 'string' && provider.message
       ? provider.message : 'This connection has not been verified yet.';
     const expires = provider.expiresAt ? new Date(provider.expiresAt) : null;

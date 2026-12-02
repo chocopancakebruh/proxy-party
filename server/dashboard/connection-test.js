@@ -9,8 +9,11 @@ async function probeConnection({ proxyUrl, origin, proxyKey, claudeModel, signal
   endpoint.pathname += '/messages';
   const headers = { 'Content-Type': 'application/json' };
   if (proxyKey) headers['X-Proxy-Key'] = proxyKey;
+  // With the dashboard's no-referrer policy, mode: 'same-origin' makes browsers
+  // send Origin: null on POST. CORS mode preserves the real origin; the URL
+  // check above and redirect: 'error' still keep the request on this proxy.
   const response = await fetchImpl(endpoint, {
-    method: 'POST', headers, signal, redirect: 'error', credentials: 'same-origin', mode: 'same-origin',
+    method: 'POST', headers, signal, redirect: 'error', credentials: 'same-origin', mode: 'cors', referrerPolicy: 'no-referrer',
     body: JSON.stringify({ ...(claudeModel ? { model: claudeModel } : {}), stream: false, max_tokens: claudeModel === 'claude-fable-5-2' ? 1024 : 128,
       ...(claudeModel === 'claude-fable-5-2' ? { output_config: { effort: 'low' } } : {}),
       messages: [{ role: 'user', content: 'Reply with exactly OK.' }] })
