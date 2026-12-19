@@ -1,4 +1,4 @@
-const { DEFAULT_MODEL } = require('../AntigravityModels');
+const { DEFAULT_MODEL, matchesAntigravityModel } = require('../AntigravityModels');
 const { startAnthropicStream, writeAnthropicEvent } = require('./AnthropicStream');
 const { stopProcess } = require('./process');
 const { validateConversation } = require('./common');
@@ -186,10 +186,7 @@ function createArgonHandler(dependencies = {}) {
             if (init.agent !== agentName) {
               throw new Error(`Antigravity did not select the "${agentName}" chat agent. Startup metadata: ${startupDetails}. Run \`agy update\` and restart the proxy; older CLI releases can fail to discover workspace agents.`);
             }
-            const normalizeModel = value => String(value || '').toLowerCase()
-              .replace(/[^a-z0-9]/g, '')
-              .replace(/^(gemini4(?:neon|hydrogen))extra(?:high)?$/, '$1xhigh');
-            if (normalizeModel(init.model) !== normalizeModel(model)) {
+            if (!matchesAntigravityModel(model, init.model)) {
               throw new Error(`Antigravity selected a model other than "${model}". Startup metadata: ${startupDetails}. Check \`agy models\` and argon_model.`);
             }
             initialized = true;
