@@ -1,8 +1,8 @@
 # Proxy Party
 
-Proxy Party connects your AI accounts to clients such as SillyTavern through a local Anthropic-compatible API. Manage Claude, Kimi, Codex, Grok, Google Antigravity (Gemini 4 Argon and Carbon), MiMo Code, and Meta Muse Code from one dashboard.
+Proxy Party connects your AI accounts to clients such as SillyTavern through a local Anthropic-compatible API. Manage Claude, Kimi, Codex, Grok, Google Antigravity (Gemini), MiMo Code, and Meta Muse Code from one dashboard.
 
-Click **+ Add provider** to add a connection, sign in, and copy its URL into your client. You can add the same provider more than once to use separate accounts. Argon currently supports one system-account connection.
+Click **+ Add provider** to add a connection, sign in, and copy its URL into your client. You can add the same provider more than once to use separate accounts. Antigravity currently supports one system-account connection.
 
 Claude routes forward structured Anthropic requests. CLI adapters translate conversations into CLI sessions and return text/reasoning as Anthropic-style JSON or server-sent events.
 
@@ -67,7 +67,7 @@ The dashboard should open automatically. If it does not, visit **http://127.0.0.
 
 A fresh installation starts with eight compatibility cards, including two Claude cards. They are connection slots, not accounts supplied with the download. Remove any you do not need and add as many supported independent connections as you want.
 
-Automatic CLI sign-in terminals currently require Windows. On macOS and Linux, Claude sign-in works in the dashboard, while independent CLI accounts require running the CLI with the connection's profile environment. See [Adding and removing connections](#adding-and-removing-connections) for account isolation and the Argon limitation.
+Automatic CLI sign-in terminals currently require Windows. On macOS and Linux, Claude sign-in works in the dashboard, while independent CLI accounts require running the CLI with the connection's profile environment. See [Adding and removing connections](#adding-and-removing-connections) for account isolation and the Antigravity limitation.
 
 Keep the proxy terminal open while using it. Press **Ctrl+C** in that terminal to stop the server. Closing the dashboard browser does not stop it.
 
@@ -100,7 +100,7 @@ Install only the CLIs for providers you plan to use, following that provider's i
 | Kimi | `kimi` | Dashboard launches `kimi login` on Windows |
 | Codex | `codex` | Dashboard launches `codex login` on Windows |
 | Grok | `grok` | Dashboard launches `grok login` on Windows |
-| Antigravity (Argon and Carbon) | `agy` | Use the CLI's own account controls; one shared system account |
+| Google Antigravity | `agy` | Use the CLI's own account controls for one shared system account |
 | MiMo Code | `mimo` | See [MiMo and Meta Muse setup](#mimo-and-meta-muse-setup) |
 | Meta Muse Code | `muse` | See [MiMo and Meta Muse setup](#mimo-and-meta-muse-setup) |
 
@@ -117,7 +117,7 @@ Use the dashboard's **Sign in** button for each newly added independent CLI conn
 | The dashboard does not open | Keep the server running and open `http://127.0.0.1:42069/dashboard/` manually. If you changed `port`, use that port in the URL. Check the terminal for startup errors. |
 | `EADDRINUSE` / port already in use | Stop the other copy of the proxy, including a running tray instance, or choose a different `port` in `server/config.txt` and restart. |
 | Provider CLI is missing | Install that provider's CLI, check its command is on PATH, then restart Proxy Party. Custom executable paths can be set in the config. |
-| Argon returns `write EOF`, a closed input pipe, or a Windows crash status | Run `agy --version` (or your configured Argon executable with `--version`). If it crashes before printing a version, repair the CLI or use a known-working release. Set `argon_command` in your local config to that native executable's full path, then restart the proxy. Windows status `0xC0000005` means the CLI crashed with an access violation. |
+| Antigravity returns `write EOF`, a closed input pipe, or a Windows crash status | Run `agy --version` (or your configured Antigravity executable with `--version`). If it crashes before printing a version, repair the CLI or use a known-working release. Set `argon_command` in your local config to that native executable's full path, then restart the proxy. Windows status `0xC0000005` means the CLI crashed with an access violation. |
 | A new connection is not authenticated | Use **Sign in** on that specific card. A login saved for another card or your ordinary CLI profile does not authenticate a new independent connection. |
 | The tray script is blocked by policy | Use `run.bat` or `npm.cmd start` for console mode. See the tray section for supported hosts and script-policy requirements. |
 
@@ -125,9 +125,9 @@ For updates, stop the proxy first, obtain the new code, and run `npm ci` again (
 
 ## Adding and removing connections
 
-Click **+ Add provider**, choose a provider, optionally name the connection, then click **Add connection**. Use its **Sign in** button and copy the URL from that card into your client. You can add Claude repeatedly for three, four, or more subscriptions, and add separate Kimi, Codex, Grok, MiMo, and Muse accounts. Argon is limited to one connection because its CLI uses shared OS keyring authentication. Changes take effect immediately and survive a restart.
+Click **+ Add provider**, choose a provider, optionally name the connection, then click **Add connection**. Use its **Sign in** button and copy the URL from that card into your client. You can add Claude repeatedly for three, four, or more subscriptions, and add separate Kimi, Codex, Grok, MiMo, and Muse accounts. Antigravity is limited to one connection because its CLI uses shared OS keyring authentication. Changes take effect immediately and survive a restart.
 
-Antigravity remains available in the provider picker. While an Antigravity connection exists, its option is disabled with an explanation; after removal it can be added again using the same system sign-in. Additional isolated Argon subscriptions would require an upstream account-isolation mechanism or separate OS users. See [the official CLI authentication description](https://github.com/google-antigravity/antigravity-cli#authentication).
+While an Antigravity connection exists, its option is disabled in the provider picker. After removal you can add it again using the same system sign-in. Separate Antigravity subscriptions require separate OS users or account isolation in the CLI. See [the official CLI authentication description](https://github.com/google-antigravity/antigravity-cli#authentication).
 
 When there is no saved connection registry, the first start creates the eight original connection cards. On an existing installation, those cards preserve its Claude token files, CLI sign-ins, configuration, and URLs. A fresh download contains no saved sign-ins. Remove cards you do not need; an empty collection stays empty across restarts. Re-adding a provider creates a fresh connection with a new URL; independent providers also get a fresh profile.
 
@@ -236,13 +236,17 @@ In SillyTavern, copy the base URL from the connection's dashboard card into the 
 | Kimi K3 | `http://localhost:42069/v1/kimi-1m` | `kimi-code/k3` |
 | Codex | `http://localhost:42069/v1/codex` | Dashboard model and reasoning effort |
 | Grok | `http://localhost:42069/v1/grok` | `grok_model` |
-| Antigravity (Argon and Carbon) | `http://localhost:42069/v1/argon` | `argon_model` |
+| Google Antigravity | `http://localhost:42069/v1/argon` | `argon_model` |
 | MiMo | `http://localhost:42069/v1/mimo` | `mimo_model`, otherwise the CLI's reported MiMo default |
 | Meta Muse | `http://localhost:42069/v1/muse` | Dashboard model or Muse Code default |
 
 **Test connection** sends one short message through the URL on that card and uses provider quota. Success requires a completed text reply. The result shows the model in the response when available. On Claude cards, **Test model** applies only to the test. SillyTavern still selects its own model.
 
-Codex, Muse, and Antigravity read the signed-in CLI’s model list when their cards come into view. Use **Refresh models** after signing in or updating a CLI. Built-in choices are available if the CLI cannot list models. Codex offers only the reasoning efforts listed for the selected model and saves both settings together. Muse includes Spark 1.3, Ember 1.0, Wonder 1.0, and the CLI default. Wonder Full appears when the Muse CLI offers it. Codex includes GPT-6.2 Sol and Astra. Antigravity includes Gemini 4 Neon, Hydrogen, and Carbon; Neon and Hydrogen offer Low, Medium, High, and Extra High thinking levels. Selections apply to new requests on that connection.
+Codex, Muse, and Antigravity read the signed-in CLI’s model list when their cards come into view. Use **Refresh models** after signing in or updating a CLI. Built-in choices are available if the CLI cannot list models. Selections apply to new requests on that connection.
+
+- **Antigravity** — Choose [Gemini Helium](https://antigravity.google/blog/gemini-helium-in-google-antigravity/), Neon, or Hydrogen with Low, Medium, High, or Extra High thinking. The CLI may label Extra High as **XHigh**. Carbon offers Low, Medium, and High.
+- **Codex** — Choose [GPT-6.3 Astra](https://help.openai.com/en/articles/6825453-chatgpt-release-notes), GPT-6.2 Sol, GPT-6.2 Astra, or another model your account offers. The dashboard lists the reasoning efforts supported by that model and saves both settings together.
+- **Muse** — Choose Spark 1.3, Ember 1.0, Wonder 1.0, or the CLI default. Wonder Full appears when the Muse CLI offers it.
 
 For **Claude Fable 5.2**, set the model in your client to `claude-fable-5-2`. If a preset sets a fixed thinking budget, remove it and omit `thinking` or use `{"type":"adaptive"}`. Fable 5.2 also requires automatic or omitted tool choice when using tools. See [Anthropic’s Fable 5.2 guide](https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2).
 
@@ -252,11 +256,9 @@ CLI adapters support conversational text. Image/tool content and nonempty tool d
 
 Codex runs with a read-only sandbox and supported CLI feature gates that disable command execution, browser/computer tools, apps, plugins, and delegation. The adapter also disables inherited MCP servers and rejects tool-operation events. These controls depend on the installed CLI protocol and are not operating-system isolation; keep this proxy in the intended local environment.
 
-To use **Gemini 4 Carbon**, open the **Antigravity** card (it may be named **Argon** on existing installs) and select a Carbon thinking level under **Model**. The choice is saved and applies to the next request at the URL on that card. Connections without an explicit Antigravity model default to Gemini 4 Hydrogen (Medium), which is available across Antigravity plans. Run `agy models` in your signed-in terminal to see which models your account can use.
+To try **Gemini Helium**, open the **Antigravity** card (called **Argon** on some older installs), click **Refresh models**, and choose **Gemini Helium (High)** under **Model**. Keep the URL on the card. The original connection still uses `/v1/argon`. For manual configuration, set `argon_model=gemini-helium-high` in `server/config.txt` and restart Proxy Party. The other Helium IDs are `gemini-helium-low`, `gemini-helium-medium`, and `gemini-helium-xhigh`.
 
-The model lists were reviewed on November 30, 2026. GPT-6.2 Sol and Astra launched on November 17, Gemini 4 Neon on November 18, and Gemini 4 Hydrogen on November 12. Select the new models from the corresponding dashboard card and use **Refresh models** after updating or signing into the CLI. See the [OpenAI release](https://openai.com/index/introducing-gpt-6-2-astra-sol/), [Neon release](https://antigravity.google/blog/gemini-4-neon-in-google-antigravity), and [Hydrogen release](https://antigravity.google/blog/gemini-4-hydrogen-in-google-antigravity).
-
-Google lists Gemini 4 Argon and Gemini 3.8 Flash for removal on November 30, 2026. They have been removed from the built-in fallback menu. If a connection still has either selected in its saved configuration, choose Hydrogen, Neon, or Carbon in the dashboard before using it. Availability of Neon and Carbon depends on your plan. See [Antigravity models and availability](https://antigravity.google/docs/models).
+Proxy Party keeps your saved selection and defaults to Gemini Hydrogen (Medium) if none is set. If an older configuration still selects Gemini 4 Argon or Gemini 3.8 Flash, choose a current model on the card. Run `agy models` in your signed-in terminal to check availability. Newer CLI versions drop the “4” from the names of Neon, Hydrogen, and Carbon but keep it in their IDs. See [Antigravity models and availability](https://antigravity.google/docs/models/).
 
 Antigravity uses a separate temporary workspace per request with a conversational agent profile. Its answer streams normally. When the CLI saves a matching completed transcript, available reasoning may arrive after the answer, before the stream ends. Missing or unusable reasoning logs do not prevent the answer from completing.
 
@@ -327,11 +329,11 @@ CLI configuration is independent of the Claude accounts:
 | Kimi | `kimi_command`, `kimi_args`, `kimi_model`, `kimi_work_dir`, `kimi_timeout_ms` |
 | Codex | `codex_command`, `codex_args`, `codex_model`, `codex_effort`, `codex_reasoning_summary`, `codex_reasoning_mode`, `codex_work_dir`, `codex_timeout_ms` |
 | Grok | `grok_command`, `grok_args`, `grok_model`, `grok_work_dir`, `grok_timeout_ms` |
-| Argon | `argon_command`, `argon_model`, `argon_timeout_ms` |
+| Antigravity | `argon_command`, `argon_model`, `argon_timeout_ms` |
 | MiMo | `mimo_command`, `mimo_args`, `mimo_model`, `mimo_work_dir`, `mimo_timeout_ms` |
 | Meta Muse | `muse_command`, `muse_model`, `muse_effort`, `muse_reasoning_mode`, `muse_timeout_ms` |
 
-Use a full executable path when the proxy cannot find the CLI. Standard npm-generated Windows Node launchers (including MiMo's `mimo.cmd`) are resolved to their JavaScript entry point and launched directly with Node, preserving literal arguments without passing them through `cmd.exe`. Native executables and custom wrappers keep their existing behavior. Argon requires native `agy.exe` on Windows rather than a `.cmd` or `.bat` wrapper. CLI timeouts default to five minutes, except **Gemini 4 Carbon (High)**, which gets **ten minutes** for long reasoning requests. An explicit `argon_timeout_ms` overrides this model-based default for both the proxy and Antigravity CLI. Model names must match models available to the installed CLI.
+Use a full executable path when the proxy cannot find the CLI. Standard npm-generated Windows Node launchers (including MiMo's `mimo.cmd`) are resolved to their JavaScript entry point and launched directly with Node, preserving literal arguments without passing them through `cmd.exe`. Native executables and custom wrappers keep their existing behavior. Antigravity requires native `agy.exe` on Windows. CLI timeouts default to five minutes, except **Gemini Carbon (High)**, which gets **ten minutes** for long reasoning requests. An explicit `argon_timeout_ms` overrides this model-based default for both the proxy and Antigravity CLI. Model names must match models available to the installed CLI.
 
 MiMo defaults to `mimo acp` and creates a fresh child directory under `mimo_work_dir` (or the operating-system temporary directory) for each request. The parent directory must already exist. Existing CLI account storage is preserved; the temporary chat workspace is removed after the owned process exits.
 
