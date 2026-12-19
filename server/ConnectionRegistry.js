@@ -76,7 +76,7 @@ function createConnectionRegistry({ filename, profilesDir = path.join(__dirname,
     list: () => connections.map(copy), get,
     catalog: () => CATALOG.map(({ handler, ...provider }) => ({ ...provider,
       canAdd: provider.independentAccounts || !connections.some(connection => connection.provider === provider.id),
-      ...(provider.independentAccounts ? {} : { accountNote: 'Gemini 4 Carbon and Argon. One connection uses this computer’s Antigravity sign-in.' }) })),
+      ...(provider.independentAccounts ? {} : { accountNote: 'One connection uses this computer’s Antigravity sign-in. Choose a Gemini model on the card.' }) })),
     profileDir(id) {
       if (!isConnectionId(id)) throw requestError('Unknown connection', 404);
       return path.join(profilesDir, id);
