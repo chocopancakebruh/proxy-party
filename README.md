@@ -262,6 +262,10 @@ Proxy Party keeps your saved selection and defaults to Gemini Hydrogen (Medium) 
 
 Antigravity uses a separate temporary workspace per request with a conversational agent profile. Its answer streams normally. When the CLI saves a matching completed transcript, available reasoning may arrive after the answer, before the stream ends. Missing or unusable reasoning logs do not prevent the answer from completing.
 
+**Long Antigravity conversations** are split automatically. In testing, Antigravity CLI 1.6.1 cut off the end of a single input at 192,000 UTF-8 bytes. Proxy Party measures the serialized chat prompt, including the CLI's opening tag. If the prompt fits, it sends it in one turn. System instructions are supplied separately.
+
+For larger chats, Proxy Party sends as many parts as needed in chronological order in [one Antigravity session](https://antigravity.google/docs/cli/headless/). It keeps whole messages together where possible and splits an oversized message at Unicode character boundaries. Your client receives only the final reply. Each extra turn can take time and use additional quota. The configured timeout covers the whole request, and the model's context window and automatic compaction still apply. No dashboard or client changes are required.
+
 `GET /health` reports server availability and the active-request count, not provider authentication or model availability. Tray-launched instances also report a non-secret installation identifier for safe launcher coordination.
 
 ## MiMo and Meta Muse setup
