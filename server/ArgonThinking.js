@@ -42,24 +42,35 @@ async function readBoundedLog(filename) {
   }
 }
 
-function extractThinking(log, expectedText) {
+function extractThinking(log, expectedText, expectedTurns = 1) {
   const steps = new Map();
+  const inputs = new Set();
+  let lastInput = -1;
   for (const line of log.split('\n')) {
     if (!line.trim()) continue;
     const row = JSON.parse(line);
     if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
     if (hasTools(row)) return { thinking: '' };
+    if (row.type === 'USER_INPUT') {
+      if (!Number.isSafeInteger(row.step_index) || row.step_index < 0) return null;
+      inputs.add(row.step_index);
+      lastInput = Math.max(lastInput, row.step_index);
+    }
     if (row.type !== 'PLANNER_RESPONSE') continue;
     if (!Number.isSafeInteger(row.step_index) || row.step_index < 0) return null;
     // Records can be rewritten as a step progresses; only its latest state counts.
     steps.set(row.step_index, row);
   }
 
-  const ordered = [...steps.values()].sort((a, b) => a.step_index - b.step_index);
+  // The log may still end at a history acknowledgment. Wait for the final
+  // user event before considering any response, even one marked truncated.
+  if (expectedTurns > 1 && inputs.size !== expectedTurns) return null;
+  const ordered = [...steps.values()].filter(row => row.step_index > lastInput)
+    .sort((a, b) => a.step_index - b.step_index);
   if (!ordered.length || ordered.some(row => row.status !== 'DONE' || row.source !== 'MODEL')) return null;
   if (ordered.some(row => (row.content != null && typeof row.content !== 'string') ||
     (row.thinking != null && typeof row.thinking !== 'string'))) return null;
-  // The caller creates a unique one-shot CLI conversation for this response.
+  // The caller creates a unique CLI conversation for this response.
   // Its completed log may explicitly truncate long answer text, preventing an
   // exact comparison; untruncated responses must still match stdout exactly.
   const contentWasTruncated = ordered.some(row => fieldWasTruncated(row, 'content'));
@@ -87,7 +98,7 @@ async function readArgonThinking(conversationId, expectedText, options = {}) {
       try {
         const log = await readBoundedLog(filename);
         if (log === null) return '';
-        const result = extractThinking(log, expectedText);
+        const result = extractThinking(log, expectedText, options.expectedTurns);
         if (result) return result.thinking;
       } catch {
         // Missing files and partial JSONL writes are normal while the CLI flushes.

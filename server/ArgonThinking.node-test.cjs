@@ -36,6 +36,25 @@ test('returns only reasoning from the matching completed response', async t => {
   assert.equal(await read('Different answer.'), '');
 });
 
+test('split history returns only final reasoning, even if acknowledgments or the final log entry were truncated', async t => {
+  const { write, read } = await fixture(t);
+  const input = step_index => ({ step_index, type: 'USER_INPUT', content: 'History...', truncated_fields: ['content'] });
+  const history = [
+    input(0), reply({ content: 'READY', thinking: 'Private first acknowledgment.' }),
+    input(2), reply({ step_index: 3, content: 'REA...', thinking: 'Private second acknowledgment.', truncated_fields: ['content'] })
+  ];
+  const options = { expectedTurns: 3 };
+  await write(jsonl(history));
+  assert.equal(await read(undefined, options), '');
+  await write(jsonl([...history, input(4)]));
+  assert.equal(await read(undefined, options), '');
+  await write(jsonl([...history, input(4), reply({ step_index: 5, content: 'Synthetic...', truncated_fields: ['content'] })]));
+  assert.equal(await read(undefined, options), 'Synthetic reasoning.');
+  await write(jsonl([...history, input(4), reply({ step_index: 5 })]));
+  assert.equal(await read('Wrong answer', options), '');
+  assert.equal(await read(undefined, options), 'Synthetic reasoning.');
+});
+
 test('reads only the exact UUID and rejects traversal or invalid IDs', async t => {
   const { write, read } = await fixture(t);
   await write(jsonl([reply()]), OTHER_ID);

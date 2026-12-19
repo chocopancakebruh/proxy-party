@@ -74,7 +74,9 @@ function createConnectionProfiles({ registry, config, logger, cliAuth, providers
         config: runtime.config, Logger: logger,
         process: { platform: process.platform, env: runtime.env },
         os: { ...os, homedir: () => runtime.home },
-        readArgonThinking: (id, text) => readArgonThinking(id, text, { brainDir: path.join(runtime.home, '.gemini', 'antigravity-cli', 'brain') })
+        readArgonThinking: (id, text, options) => readArgonThinking(id, text, {
+          ...options, brainDir: path.join(runtime.home, '.gemini', 'antigravity-cli', 'brain')
+        })
       });
     },
     closeConnection(id) { runtimes.get(id)?.auth?.close(); runtimes.delete(id); },
