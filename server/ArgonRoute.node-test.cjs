@@ -325,6 +325,17 @@ test('unexpected startup model is rejected before response streaming begins', as
 });
 
 for (const [model, label] of [
+  ['gemini-helium-low', 'Gemini Helium (Low)'],
+  ['gemini-helium-medium', 'Gemini Helium (Medium)'],
+  ['gemini-helium-high', 'Gemini Helium (High)'],
+  ['gemini-helium-xhigh', 'gemini-helium-xhigh'],
+  ['gemini-helium-xhigh', 'Gemini Helium (XHigh)'],
+  ['gemini-helium-xhigh', 'Gemini Helium (Extra)'],
+  ['gemini-helium-xhigh', 'Gemini Helium (Extra High)'],
+  ['gemini-4-neon-low', 'Gemini Neon (Low)'],
+  ['gemini-4-neon-xhigh', 'Gemini Neon (Extra)'],
+  ['gemini-4-hydrogen-xhigh', 'Gemini Hydrogen (XHigh)'],
+  ['gemini-4-carbon-high', 'Gemini Carbon (High)'],
   ['gemini-4-carbon-high', 'Gemini 4 Carbon (High)'],
   ['gemini-4-neon-medium', 'Gemini 4 Neon (Medium)'],
   ['gemini-4-hydrogen-high', 'Gemini 4 Hydrogen (High)'],
@@ -347,15 +358,23 @@ for (const [model, label] of [
 
 }
 
-test('Extra High refuses a downgrade to High before streaming', async t => {
-  const current = harness(t, { model: 'gemini-4-neon-xhigh', events: [
-    { ...initEvent, init: { ...initEvent.init, model: 'Gemini 4 Neon (High)' } }
-  ] });
-  await current.run(true);
-  assert.equal(current.res.status, 502);
-  assert.match(JSON.parse(current.res.chunks.join('')).error.message, /selected a model other than/);
-  current.assertStopped();
-});
+for (const [model, reported] of [
+  ['gemini-4-neon-xhigh', 'Gemini 4 Neon (High)'],
+  ['gemini-4-neon-low', 'gemini-neon-low'],
+  ['gemini-helium-xhigh', 'Gemini Helium (High)'],
+  ['gemini-helium-high', 'Gemini Hydrogen (High)'],
+  ['gemini-helium-low', 'Gemini Helium']
+]) {
+  test(`Antigravity refuses ${reported} for ${model} before streaming`, async t => {
+    const current = harness(t, { model, events: [
+      { ...initEvent, init: { ...initEvent.init, model: reported } }
+    ] });
+    await current.run(true);
+    assert.equal(current.res.status, 502);
+    assert.match(JSON.parse(current.res.chunks.join('')).error.message, /selected a model other than/);
+    current.assertStopped();
+  });
+}
 
 test('unsuccessful CLI result becomes an SSE error after initialization', async t => {
   const current = harness(t, { events: [initEvent, { event: 'result', result: { status: 'ERROR', error: 'Synthetic provider error' } }] });

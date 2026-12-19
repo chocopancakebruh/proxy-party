@@ -197,8 +197,9 @@ test('Current Gemini selections persist and reach the next request on original a
   const selection = async id => (await (await h.api('status')).json()).providers.find(p => p.id === id).modelSelection;
   const original = await selection('argon');
   assert.equal(original.selected, 'gemini-4-hydrogen-medium');
+  assert.deepEqual(original.options.filter(o => o.id.startsWith('gemini-helium-')).map(o => o.id).sort(),
+    ['gemini-helium-high', 'gemini-helium-low', 'gemini-helium-medium', 'gemini-helium-xhigh']);
   for (const { id: model } of original.options) {
-    assert.ok(original.options.some(option => option.id === model));
     assert.equal((await h.api('providers/argon/model', { model })).status, 200);
     assert.equal((await h.chat('/v1/argon')).status, 200);
     assert.equal(h.requests.at(-1).options.config.argon_model, model);
@@ -215,6 +216,33 @@ test('Current Gemini selections persist and reach the next request on original a
   assert.equal((await h.chat(route)).status, 200);
   assert.equal(h.requests.at(-1).options.config.argon_model, model);
   assert.equal(createConnectionRegistry({ filename: h.filename }).get(added.id).settings.model, model);
+});
+
+test('Antigravity refresh respects the CLI list and keeps the saved Helium selection if discovery goes offline', async t => {
+  const model = 'gemini-helium-xhigh';
+  const options = [{ id: model, label: 'Gemini Helium (XHigh)' }];
+  let offline = false;
+  const h = await serverFixture(t, {}, { async discoverModels(provider) {
+    assert.equal(provider, 'argon');
+    if (offline) throw Error('CLI offline');
+    return options;
+  } });
+  await h.api('providers/argon/remove', {});
+  const added = await h.add('argon');
+  const route = 'providers/' + added.id;
+  const live = (await (await h.api(route + '/catalog', {})).json()).modelSelection;
+  assert.equal(live.catalogSource, 'cli');
+  assert.deepEqual(live.options, options);
+  assert.equal((await h.api(route + '/model', { model: 'gemini-helium-high' })).status, 400);
+  assert.equal((await h.api(route + '/model', { model })).status, 200);
+  offline = true;
+  assert.equal((await h.api(route + '/catalog', {})).status, 502);
+  const fallback = (await (await h.api('status')).json()).providers.find(p => p.id === added.id).modelSelection;
+  assert.equal(fallback.catalogSource, 'built-in');
+  assert.equal(fallback.selected, model);
+  assert.equal(createConnectionRegistry({ filename: h.filename }).get(added.id).settings.model, model);
+  assert.equal((await h.chat(new URL(added.proxyUrl).pathname)).status, 200);
+  assert.equal(h.requests.at(-1).options.config.argon_model, model);
 });
 
 test('CLI model catalogs and saved effort belong to the account making the query', async t => {
@@ -236,7 +264,10 @@ test('CLI model catalogs and saved effort belong to the account making the query
   await h.chat(new URL(a.proxyUrl).pathname);
   assert.equal(h.requests.at(-1).options.config.codex_effort, 'max');
   assert.deepEqual(createConnectionRegistry({ filename: h.filename }).get(a.id).settings, { model: 'live-model', effort: 'max' });
-  for (const model of ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra']) {
+  const codex = (await (await h.api('status')).json()).providers.find(p => p.id === 'codex').modelSelection;
+  assert.deepEqual(codex.options.find(o => o.id === 'gpt-6.3-astra').efforts,
+    ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+  for (const model of ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra']) {
     assert.equal((await h.api('providers/codex/model', { model, effort: 'ultra' })).status, 200);
     const disk = require('./Config').loadConfig(path.join(h.root, 'config.txt'), {});
     assert.equal(disk.codex_model, model);
