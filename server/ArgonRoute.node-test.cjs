@@ -7,6 +7,7 @@ const { randomUUID } = require('node:crypto');
 const { PassThrough } = require('node:stream');
 const test = require('node:test');
 const { createArgonHandler } = require('./providers/argon');
+const { buildAntigravityPrompts } = require('./providers/AntigravityPrompts');
 
 const conversationId = '859e2fc2-a491-42df-b767-a56bf24737b0';
 const otherConversationId = '329b0f63-4be4-4775-a67e-db7c129a426f';
@@ -58,6 +59,7 @@ function harness(t, { readThinking = async () => thinking, resultId = conversati
   const res = new Response();
   const reads = [];
   const spawned = [];
+  const prompts = [];
   const treeTerminations = [];
   const directSignals = [];
   const errors = [];
@@ -113,10 +115,12 @@ function harness(t, { readThinking = async () => thinking, resultId = conversati
       };
       child.kill = signal => { directSignals.push(signal); exit(signal); return true; };
       child.stdin.once('finish', () => exit());
-      child.stdin.once('data', input => {
-        assert.equal(JSON.parse(String(input)).event, 'user');
+      child.stdin.on('data', input => {
+        const event = JSON.parse(String(input));
+        assert.equal(event.event, 'user');
+        const turn = prompts.push(event.message.content);
         queueMicrotask(() => {
-          if (onInput) onInput({ req, res, child });
+          if (onInput) onInput({ req, res, child, turn });
           if (rawOutput !== undefined) {
             child.stdout.write(rawOutput);
             return;
@@ -144,7 +148,7 @@ function harness(t, { readThinking = async () => thinking, resultId = conversati
   };
   const handleRoute = createArgonHandler(context);
   return {
-    req, res, reads, spawned, errors, treeTerminations, directSignals,
+    req, res, reads, spawned, prompts, errors, treeTerminations, directSignals,
     run: (stream, overrides = {}) => handleRoute(req, res, {
       stream, messages: [{ role: 'user', content: 'A synthetic integration test prompt.' }],
       ...overrides
@@ -174,6 +178,163 @@ function harness(t, { readThinking = async () => thinking, resultId = conversati
 const initEvent = { event: 'init', conversation_id: conversationId, init: {
   agent: 'proxy-party-argon', model: 'gemini-4-argon-high', tools: []
 } };
+
+const promptBytes = prompt => Buffer.byteLength('<USER_REQUEST>\n' + prompt);
+const unpack = prompt => JSON.parse(prompt.slice(prompt.indexOf('{"messages":'))).messages;
+const emit = (child, event) => child.stdout.write(JSON.stringify(event) + '\n');
+const delta = text_delta => ({ event: 'step_update', step_update: {
+  conversation_id: conversationId, step_type: 'agent_response', text_delta
+} });
+const success = (response, usage) => ({ event: 'result', result: {
+  conversation_id: conversationId, status: 'SUCCESS', response, usage
+} });
+const longHistory = () => Array.from({ length: 101 }, (_, index) => ({
+  role: index % 2 ? 'assistant' : 'user', content: `Turn ${index}: ` + 'a'.repeat(8000)
+}));
+
+test('a short conversation uses the original prompt, even when the separate system instructions are large', async t => {
+  const h = harness(t);
+  const messages = [{ role: 'user', content: 'One request.' }];
+  await h.run(false, { system: 'Background. '.repeat(17000), messages });
+  assert.deepEqual(h.prompts, ['Continue this conversation with exactly the next assistant reply.\n\n' + JSON.stringify({ messages })]);
+  h.assertClean();
+});
+
+test('Antigravity keeps the original prompt right up to the UTF-8 cutoff, including escaping and the CLI opening tag', () => {
+  const messages = [{ role: 'assistant', content: '🌟\n\\字"'.repeat(14000) }, { role: 'user', content: '' }];
+  const original = () => 'Continue this conversation with exactly the next assistant reply.\n\n' + JSON.stringify({ messages });
+  messages[1].content = 'x'.repeat(192000 - promptBytes(original()));
+  assert.equal(promptBytes(original()), 192000);
+  assert.deepEqual(buildAntigravityPrompts(messages), [original()]);
+  messages[1].content += 'x';
+  const split = buildAntigravityPrompts(messages);
+  assert.equal(split.length, 2);
+  assert.ok(split.every(p => promptBytes(p) <= 192000));
+  assert.deepEqual(split.flatMap(unpack), messages);
+});
+
+test('a single oversized message is split losslessly at Unicode boundaries, with roles and escapes intact', () => {
+  const content = '☀\t🌟\n"\\\u0000'.repeat(47000);
+  const prompts = buildAntigravityPrompts([{ role: 'assistant', content }, { role: 'user', content: 'Newest request' }]);
+  assert.ok(prompts.length > 3);
+  assert.ok(prompts.every(p => promptBytes(p) <= 192000));
+  const fragments = prompts.flatMap(unpack);
+  assert.deepEqual(fragments.pop(), { role: 'user', content: 'Newest request' });
+  assert.equal(fragments[0].continuation, undefined);
+  assert.ok(fragments.slice(1).every(m => m.continuation === true));
+  assert.ok(fragments.every(m => m.role === 'assistant' && m.content.isWellFormed()));
+  assert.equal(fragments.map(m => m.content).join(''), content);
+});
+
+for (const stream of [true, false]) {
+  test(`five Antigravity turns deliver one ${stream ? 'streamed' : 'JSON'} reply and one usage total`, async t => {
+    const messages = longHistory();
+    const totals = { input_tokens: 201000, output_tokens: 555, cache_read_tokens: 135000 };
+    const h = harness(t, { events: [], onInput: ({ child, turn, res }) => {
+      if (turn === 1) emit(child, initEvent);
+      assert.equal(h.prompts.length, turn, 'only one part outstanding');
+      assert.equal(res.writableEnded, false);
+      assert.equal(h.reads.length, 0);
+      if (turn < 5) {
+        assert.match(h.prompts.at(-1), new RegExp('part ' + turn + ' of 5'));
+        emit(child, delta('REA'));
+        assert.equal(res.events().filter(e => e.type === 'content_block_delta').length, 0);
+        assert.equal(h.prompts.length, turn, 'no advance on partial acknowledgment');
+        emit(child, success('READY', { input_tokens: turn * 100, output_tokens: 2 }));
+      } else {
+        assert.match(h.prompts.at(-1), /final part/);
+        emit(child, delta('Hello 🌟'));
+        emit(child, success(answer, totals));
+      }
+    } });
+    await h.run(stream, { messages });
+    assert.equal(h.prompts.length, 5);
+    assert.deepEqual(h.prompts.flatMap(unpack), messages);
+    assert.ok(h.prompts.every(p => promptBytes(p) <= 192000));
+    assert.deepEqual(h.reads, [[conversationId, answer, { expectedTurns: 5 }]]);
+    assert.equal(h.res.status, 200);
+    assert.equal(h.res.endCalls, 1);
+    assert.doesNotMatch(h.res.chunks.join(''), /READY/);
+    const expected = { input_tokens: 201000, output_tokens: 555, cache_read_input_tokens: 135000 };
+    if (stream) {
+      const events = h.res.events();
+      assert.equal(events.filter(e => e.type === 'message_start').length, 1);
+      assert.equal(events.filter(e => e.type === 'message_stop').length, 1);
+      assert.equal(events.filter(e => e.delta?.type === 'text_delta').map(e => e.delta.text).join(''), answer);
+      assert.deepEqual(events.filter(e => e.delta?.type === 'thinking_delta').map(e => e.delta.thinking), [thinking]);
+      assert.deepEqual(events.find(e => e.type === 'message_delta').usage, expected);
+    } else {
+      const message = JSON.parse(h.res.chunks.join(''));
+      assert.deepEqual(message.content.map(b => b.text || b.thinking), [thinking, answer]);
+      assert.deepEqual(message.usage, expected);
+    }
+    h.assertClean();
+  });
+}
+
+for (const [scenario, event, reason] of [
+  ['failed acknowledgment', { event: 'result', result: { status: 'ERROR', error: 'History failed' } }, /History failed/],
+  ['tool during history', { event: 'step_update', step_update: { step_type: 'tool' } }, /tool operation/],
+  ['session changed', { event: 'result', result: { status: 'SUCCESS', conversation_id: otherConversationId, response: 'READY' } }, /changed conversations/]
+]) {
+  test(`Antigravity stops on ${scenario} without sending the remaining history`, async t => {
+    const h = harness(t, { events: [], onInput: ({ child, turn }) => {
+      if (turn === 1) {
+        emit(child, initEvent);
+        emit(child, success('READY'));
+      } else {
+        emit(child, delta('Hidden history output'));
+        emit(child, event);
+      }
+    } });
+    await h.run(true, { messages: longHistory() });
+    assert.equal(h.prompts.length, 2);
+    assert.deepEqual(h.res.events().map(e => e.type), ['message_start', 'error']);
+    assert.match(h.res.events().at(-1).error.message, reason);
+    assert.deepEqual(h.reads, []);
+    h.assertStopped();
+  });
+}
+
+test('an empty intermediate result cannot silently advance a conversation', async t => {
+  const h = harness(t, { events: [initEvent, success('')] });
+  await h.run(false, { messages: longHistory() });
+  assert.equal(h.res.status, 502);
+  assert.match(JSON.parse(h.res.chunks.join('')).error.message, /empty history acknowledgment/);
+  assert.equal(h.prompts.length, 1);
+  assert.deepEqual(h.reads, []);
+  h.assertStopped();
+});
+
+test('the request deadline covers all history turns and only one heartbeat stream stays open', async t => {
+  const clock = requestClock();
+  const h = harness(t, { events: [], timers: clock.timers, onHeartbeat() {}, onInput: ({ child, turn }) => {
+    if (turn === 1) {
+      emit(child, initEvent);
+      clock.advance(800);
+      emit(child, success('READY'));
+    } else clock.advance(200);
+  } });
+  await h.run(true, { messages: longHistory() });
+  assert.equal(h.prompts.length, 2);
+  assert.deepEqual(h.res.events().map(e => e.type), ['message_start', 'ping', 'error']);
+  assert.match(h.res.events().at(-1).error.message, /timed out after 1000ms/);
+  assert.equal(clock.pendingCount, 0);
+  h.assertStopped();
+});
+
+test('disconnect while accepting history cancels the chain and cleans up the single process', async t => {
+  const h = harness(t, { events: [], onInput: ({ child, turn, res }) => {
+    if (turn === 1) emit(child, initEvent);
+    if (turn === 2) res.disconnect();
+    emit(child, success('READY'));
+  } });
+  await h.run(true, { messages: longHistory() });
+  assert.equal(h.prompts.length, 2);
+  assert.deepEqual(h.res.events().map(e => e.type), ['message_start']);
+  assert.deepEqual(h.reads, []);
+  h.assertStopped();
+});
 
 function requestClock() {
   let now = 0;
@@ -440,7 +601,7 @@ test('heartbeat backpressure fails only the stalled request and cleans up the pr
 
 test('streamed answer stays intact and late thinking precedes message_stop and response end', async t => {
   const h = harness(t, { readThinking: async ({ args, res }) => {
-    assert.deepEqual(args, [conversationId, answer]);
+    assert.deepEqual(args, [conversationId, answer, { expectedTurns: 1 }]);
     assert.equal(res.events().filter(e => e.delta?.type === 'text_delta')
       .map(e => e.delta.text).join(''), answer, 'answer has already streamed');
     assert.equal(res.writableEnded, false, 'response remains open while reading reasoning');
@@ -475,7 +636,7 @@ test('nonstreaming response returns one thinking block before one complete answe
   ]);
   assert.equal(message.stop_reason, 'end_turn');
   assert.deepEqual(message.usage, { input_tokens: 12, output_tokens: 18 });
-  assert.deepEqual(h.reads, [[conversationId, answer]]);
+  assert.deepEqual(h.reads, [[conversationId, answer, { expectedTurns: 1 }]]);
   assert.equal(h.res.endCalls, 1);
   h.assertClean();
 });
