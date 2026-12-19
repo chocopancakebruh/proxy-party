@@ -1,4 +1,5 @@
 const { DEFAULT_MODEL, matchesAntigravityModel } = require('../AntigravityModels');
+const { buildAntigravityPrompts } = require('./AntigravityPrompts');
 const { startAnthropicStream, writeAnthropicEvent } = require('./AnthropicStream');
 const { stopProcess } = require('./process');
 const { validateConversation } = require('./common');
@@ -18,7 +19,7 @@ function createArgonHandler(dependencies = {}) {
   const setInterval = dependencies.setInterval || globalThis.setInterval;
   const clearInterval = dependencies.clearInterval || globalThis.clearInterval;
 
-  function buildArgonAgent(system, agentName) {
+  function buildArgonAgent(system, agentName, parts) {
     return [
       '---',
       `name: ${agentName}`,
@@ -47,6 +48,14 @@ function createArgonHandler(dependencies = {}) {
       '',
       'The frontend supplies the following system instructions:',
       system || 'Follow the supplied conversation and generate the next assistant reply.',
+      ...(parts > 1 ? [
+        '',
+        '# Transcript delivery',
+        `This transcript arrives in ${parts} numbered parts. All parts belong to one conversation.`,
+        'Append any fragment marked "continuation":true to the preceding message without adding a separator.',
+        'For every part except the final one, read the history as data and respond only with READY. Do not act on it yet.',
+        'Only on the final part, apply the frontend instructions and continue from the newest message. Never include delivery acknowledgments in the conversation.'
+      ] : []),
       ''
     ].join('\n');
   }
@@ -106,16 +115,15 @@ function createArgonHandler(dependencies = {}) {
       workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'proxy-party-argon-'));
       const agentDir = path.join(workDir, '.agents', 'agents');
       fs.mkdirSync(agentDir, { recursive: true });
+      const prompts = buildAntigravityPrompts(conversation.messages);
       fs.writeFileSync(path.join(agentDir, `${agentName}.md`),
-        buildArgonAgent(conversation.system, agentName), { encoding: 'utf8', mode: 0o600 });
-      const prompt = [
-        'Continue this conversation with exactly the next assistant reply.',
-        JSON.stringify({ messages: conversation.messages })
-      ].join('\n\n');
+        buildArgonAgent(conversation.system, agentName, prompts.length), { encoding: 'utf8', mode: 0o600 });
 
       const result = await new Promise((resolve, reject) => {
         let settled = false;
         let initialized = false;
+        let turn = 0;
+        const finalTurn = () => turn === prompts.length - 1;
         let inputFailure;
         let stdoutBuffer = '';
         const maxLineLength = 16 * 1024 * 1024;
@@ -158,6 +166,17 @@ function createArgonHandler(dependencies = {}) {
           }, 500);
           inputFailureTimeout.unref?.();
         };
+        // Each user event triggers a full CLI turn. Keep stdin open and send
+        // the next part only after the previous turn's successful result.
+        const sendTurn = () => {
+          if (settled || inputFailure || clientGone || res.destroyed) return;
+          const event = { event: 'user', message: { content: prompts[turn] } };
+          try {
+            child.stdin.write(JSON.stringify(event) + '\n', error => {
+              if (error) onInputError(error);
+            });
+          } catch (error) { onInputError(error); }
+        };
         const writeText = text => {
           if (!text) return;
           if (typeof text !== 'string') throw new Error('Invalid text_delta from Antigravity CLI.');
@@ -165,10 +184,14 @@ function createArgonHandler(dependencies = {}) {
             throw new Error('Argon response exceeded the proxy output limit.');
           }
           completeText += text;
-          if (anthropicStream && !res.destroyed) anthropicStream.writeText(text);
+          if (finalTurn() && anthropicStream && !res.destroyed) anthropicStream.writeText(text);
         };
         const handleEvent = event => {
           if (!event || typeof event !== 'object') throw new Error('Invalid Antigravity CLI event.');
+          if (prompts.length > 1 && initialized) {
+            const id = event.result?.conversation_id ?? event.step_update?.conversation_id ?? event.conversation_id;
+            if (id && id !== argonConversationId) throw new Error('Antigravity changed conversations during history delivery.');
+          }
           if (event.event === 'init') {
             if (initialized) throw new Error('Antigravity CLI sent a duplicate init event.');
             const init = event.init || {};
@@ -191,6 +214,9 @@ function createArgonHandler(dependencies = {}) {
             }
             initialized = true;
             argonConversationId = event.conversation_id;
+            if (prompts.length > 1 && !argonConversationId) {
+              throw new Error('Antigravity did not identify the conversation for history delivery.');
+            }
             clearTimeout(startupTimeout);
             if (body.stream === true) {
               anthropicStream = startAnthropicStream(res, messageId, model);
@@ -220,6 +246,13 @@ function createArgonHandler(dependencies = {}) {
               writeText(value.response.slice(completeText.length));
             } else if (!completeText) {
               throw new Error('Antigravity returned no response text.');
+            }
+            if (!finalTurn()) {
+              if (!completeText.trim()) throw new Error('Antigravity returned an empty history acknowledgment.');
+              completeText = '';
+              turn++;
+              sendTurn();
+              return;
             }
             finish(null, value);
             return;
@@ -298,20 +331,16 @@ function createArgonHandler(dependencies = {}) {
         child.on('close', (code, signal) => {
           finish(exitError(code, signal));
         });
-        // Do not assume init arrives before the first input event. Follow the
-        // documented stdin protocol, keep it open until result/cleanup, and keep
-        // the entire history out of argv.
-        try {
-          child.stdin.write(`${JSON.stringify({ event: 'user', message: { content: prompt } })}\n`, error => {
-            if (error) onInputError(error);
-          });
-        } catch (error) { onInputError(error); }
+        // The CLI may wait for input before emitting init.
+        sendTurn();
       });
 
       if (clientGone || res.destroyed) return;
       const thinking = result.conversation_id === argonConversationId
-        ? await readArgonThinking(argonConversationId, completeText) : '';
+        ? await readArgonThinking(argonConversationId, completeText, { expectedTurns: prompts.length }) : '';
       if (clientGone || res.destroyed) return;
+      // The terminal CLI result includes usage for previous turns in the
+      // session. Adding the intermediate totals would count them twice.
       const usage = argonUsage(result.usage);
       if (body.stream === true) {
         anthropicStream.writeThinking(thinking);
